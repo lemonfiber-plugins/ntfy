@@ -26,9 +26,9 @@ jobs:
         run: |
           set -euo pipefail
           image="$(python3 -c 'import tomllib; s = next(s for s in tomllib.load(open("plugin.toml", "rb"))["service"] if s["id"] == "ntfy"); print(s["image"] + "@" + s["digest"])')"
-          password="$(openssl rand -hex 16)"
-          echo "::add-mask::${password}"
-          hash="$(printf '%s\n%s\n' "${password}" "${password}" | docker run --rm -i "${image}" user hash 2>/dev/null | tail -n 1)"
+          secret="$(openssl rand -hex 16)"
+          echo "::add-mask::${secret}"
+          hash="$(printf '%s\n%s\n' "${secret}" "${secret}" | docker run --rm -i "${image}" user hash 2>/dev/null | tail -n 1)"
           echo "::add-mask::${hash}"
           mkdir -m 0777 "${RUNNER_TEMP}/ntfy"
           HASH="${hash}" python3 -c 'import os, sys; t = open("config/ntfy/server.yml").read(); open(sys.argv[1], "w").write(t.replace("{{secret:password|bcrypt}}", os.environ["HASH"]))' "${RUNNER_TEMP}/ntfy/server.yml"
@@ -42,12 +42,12 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:2586/v1/health
-          echo "NTFY_PASSWORD=${password}" >> "$GITHUB_ENV"
+          echo "NTFY_SECRET=${secret}" >> "$GITHUB_ENV"
       - name: lemonfiber publishes to its topic and reads the message back from history
         run: |
           set -euo pipefail
-          published="$(curl -fsS -u "lemonfiber:${NTFY_PASSWORD}" -H 'Title: account' -d 'proof' http://127.0.0.1:2586/lemonfiber-ci)"
-          history="$(curl -fsS -u "lemonfiber:${NTFY_PASSWORD}" 'http://127.0.0.1:2586/lemonfiber-ci/json?poll=1&since=all')"
+          published="$(curl -fsS -u "lemonfiber:${NTFY_SECRET}" -H 'Title: account' -d 'proof' http://127.0.0.1:2586/lemonfiber-ci)"
+          history="$(curl -fsS -u "lemonfiber:${NTFY_SECRET}" 'http://127.0.0.1:2586/lemonfiber-ci/json?poll=1&since=all')"
           PUBLISHED="${published}" HISTORY="${history}" python3 -c 'import json, os, sys; sent = json.loads(os.environ["PUBLISHED"])["id"]; kept = [json.loads(line)["id"] for line in os.environ["HISTORY"].splitlines() if line.strip()]; sys.exit(0 if sent in kept else "the message published as " + sent + " is not in the topic history")'
       - name: Every other topic, and every caller presenting nothing, is refused
         run: |
@@ -60,11 +60,11 @@ jobs:
               exit 1
             fi
           }
-          refused -u "lemonfiber:${NTFY_PASSWORD}" -d 'proof' http://127.0.0.1:2586/elsewhere
-          refused -u "lemonfiber:${NTFY_PASSWORD}" 'http://127.0.0.1:2586/elsewhere/json?poll=1'
+          refused -u "lemonfiber:${NTFY_SECRET}" -d 'proof' http://127.0.0.1:2586/elsewhere
+          refused -u "lemonfiber:${NTFY_SECRET}" 'http://127.0.0.1:2586/elsewhere/json?poll=1'
           refused -d 'proof' http://127.0.0.1:2586/lemonfiber-ci
           refused 'http://127.0.0.1:2586/lemonfiber-ci/json?poll=1'
-          said="$(curl -s -o /dev/null -w '%{http_code}' -u "lemonfiber:${NTFY_PASSWORD}" http://127.0.0.1:2586/v1/users)"
+          said="$(curl -s -o /dev/null -w '%{http_code}' -u "lemonfiber:${NTFY_SECRET}" http://127.0.0.1:2586/v1/users)"
           if [ "${said}" = "200" ]; then
             echo "::error::the lemonfiber account reads ntfy's users, which only an admin may"
             exit 1
